@@ -1,82 +1,24 @@
-`
-
 ## Manual Setup
 
-If you want to setup everything manually, start each container step by step as follows:
+Run these steps from the repository root with Docker running and the `docker compose` plugin installed. For the usual scripted flow, see [Quick Automated Setup](../readme.md#quick-automated-setup-recommended).
 
-1. Start and initialize InfluxDB
+1. Create `docker/.env` with the InfluxDB token:
+
+   ```dotenv
+   K6_INFLUXDB_TOKEN=your-token
+   ```
+
+   On a fresh install, generate a random token, for example with `openssl rand -hex 32`. If an InfluxDB volume already exists, use its existing token. The token needs read and write access to the `k6` bucket in `k6org`. Do not commit it.
+
+2. Leave the root `.env` unchanged to test the bundled QuickPizza instance. It is separate from `docker/.env` and supplies `BASEURL` and `PIZZA_TOKEN` to k6. If you target another instance, use a URL reachable from inside the k6 container and do not commit private credentials to the tracked root `.env`.
+
+3. Build and start the stack:
 
    ```sh
    cd docker
-   docker compose up -d InfluxDB
+   docker compose up -d --build --wait
    ```
 
-   Go to [http://localhost:8086](http://localhost:8086) and onboard using:
+   Compose initializes InfluxDB on first use. Grafana provisions the InfluxDB data source and dashboards automatically. After changing either environment file, rerun this command to apply the new configuration; a plain `restart` does not apply environment changes.
 
-   - Username: `k6user`
-   - Password: `k6password`
-   - Organization: `k6org`
-   - Bucket: `k6`
-   - Copy the Admin Token.
-
-2. Update config files
-
-   - Edit `.env` file in the root directory:
-     - Set `BASEURL` (default: `http://quickpizza:3333`)
-     - Set `PIZZA_TOKEN` (default: `abcdef0123456789`)
-   - Edit `docker/Dockerfile`:
-     - Set `K6_InfluxDB_TOKEN` to the above value.
-   - Edit `docker/grafana/provisioning/datasources/InfluxDB.yml`:
-     - Set the `organization:` and `token:` fields.
-
-3. Build your custom k6 Docker image
-
-   ```sh
-   cd docker
-   docker build -t custom-k6 .
-   ```
-
-4. Start the full stack
-
-   ```sh
-   cd docker
-   docker compose up -d
-   ```
-
-5. Update all dashboards with correct InfluxDB UID
-
-   - Open [http://localhost:3000](http://localhost:3000) (Grafana).
-   - Log in:
-     - Username: `admin`
-     - Password: `admin`
-   - Go to Connections → Data sources → InfluxDB.
-   - Copy the UID from the browser URL (`/datasources/edit/<UID>`).
-   - Find and replace the old UID in every `.json` file in `docker/grafana/dashboards/` (recursively):
-     - Replace all occurrences of:
-       ```json
-       "datasource": {
-         "type": "InfluxDB",
-         "uid": "OLD-UID"
-       }
-       ```
-       with your new UID.
-   - Save all dashboard files.
-
-6. Restart the stack
-
-   ```sh
-   cd docker
-   docker compose down
-   docker compose up -d
-   ```
-
-7. Run your k6 tests
-
-   ```sh
-   docker exec k6 k6 run /tests/API/pizza/getDoughs/getDoughsTest.js -e SCENARIO=100iter-10vu --tag testName=K6-API-getDoughs --tag project=quickPizza --tag testType=K6-API --tag release=dev --tag buildId=12345678
-   ```
-
-8. View live dashboards in Grafana
-   All dashboards should now display live k6 results.
-
----
+4. Visit [Grafana](http://localhost:3000/dashboards). See [default local credentials](../readme.md#default-local-credentials) and [Manual Test Execution](manual-test-execution.md) for k6 commands.

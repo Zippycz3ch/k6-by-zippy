@@ -2,13 +2,14 @@ apiVersion: 1
 
 datasources:
   - name: InfluxDB_v2_Flux
+    uid: P5697886F9CA74929
     type: influxdb
     access: proxy
-    default: true
+    isDefault: true
     url: http://influxdb:8086
     jsonData:
       version: Flux
       organization: k6org
       defaultBucket: k6
     secureJsonData:
-      token: 7xR0mBsyXqBczWNC6alkOa5mskrM2t2UtAuT8Mf28LYdRVDUQikfJyLfJU7HTuroebuzhESxvKg4FryadokJrA==
+      token: $K6_INFLUXDB_TOKEN

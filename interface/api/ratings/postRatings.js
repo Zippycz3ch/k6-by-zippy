@@ -1,7 +1,7 @@
 import http from "k6/http";
 import { check201 } from "../../../helpers/API/checkResponse.ts";
 
-export function postRatings(pizzaId, stars) {
+export function postRatings(pizzaId, stars, token = __ENV.PIZZA_TOKEN) {
   const payload = JSON.stringify({
     pizza_id: pizzaId,
     stars: stars,
@@ -9,7 +9,7 @@ export function postRatings(pizzaId, stars) {
 
   const params = {
     headers: {
-      Authorization: `Bearer ${__ENV.PIZZA_TOKEN}`,
+      Authorization: `Bearer ${token}`,
       "Content-Type": "application/json",
     },
     tags: { name: "Ratings/Create" },

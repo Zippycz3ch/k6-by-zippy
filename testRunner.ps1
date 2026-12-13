@@ -1,345 +1,174 @@
-# testRunner.ps1 - K6 Test Runner for API and UI Tests
-
-Clear-Host
+$ErrorActionPreference = 'Stop'
 
 function Show-ChoicePrompt {
     param(
         [string]$Message,
-        [array]$Options
+        [string[]]$Options
     )
-    
+
     while ($true) {
         Write-Host $Message
-        for ($i = 0; $i -lt $Options.Length; $i++) {
+        for ($i = 0; $i -lt $Options.Count; $i++) {
             Write-Host "$($i + 1): $($Options[$i])"
         }
-        
-        # Check if there's a default option
-        $hasDefault = $Options | Where-Object { $_ -match '\(default\)' }
-        if ($hasDefault) {
-            $choice = Read-Host "Enter number (default: press Enter)"
-        }
-        else {
-            $choice = Read-Host "Enter number"
-        }
-        
-        # Check for empty input (default selection)
+
+        $defaultOption = $Options | Where-Object { $_ -match '\(default\)' } | Select-Object -First 1
+        $choice = Read-Host 'Enter number (Enter selects the default)'
         if ([string]::IsNullOrWhiteSpace($choice)) {
-            # Find the option with (default) and return it
-            $defaultOption = $Options | Where-Object { $_ -match '\(default\)' }
-            if ($defaultOption) {
-                return $defaultOption
-            }
-            # If no default found, select first option
+            if ($defaultOption) { return $defaultOption }
             return $Options[0]
         }
-        
-        if ($choice -match '^\d+$' -and [int]$choice -ge 1 -and [int]$choice -le $Options.Length) {
+        if ($choice -match '^\d+$' -and [int]$choice -ge 1 -and [int]$choice -le $Options.Count) {
             return $Options[[int]$choice - 1]
         }
-        else {
-            Write-Host "Invalid selection. Please try again." -ForegroundColor Red
-            Write-Host ""
+        Write-Host 'Invalid selection. Please try again.' -ForegroundColor Red
+    }
+}
+
+function Read-Index {
+    param([string]$Prompt, [int]$Maximum)
+
+    while ($true) {
+        $value = Read-Host $Prompt
+        if ($value -match '^[1-9]\d*$' -and $value.Length -le "$Maximum".Length -and [int]$value -le $Maximum) {
+            return [int]$value
         }
+        Write-Host "Enter a whole number between 1 and $Maximum." -ForegroundColor Yellow
     }
 }
 
-# 1. Ask for test type
-$testTypes = @("UI Tests (default)", "API Tests")
-$selectedType = Show-ChoicePrompt -Message "Test type:" -Options $testTypes
+$repoRoot = $PSScriptRoot
+if (-not $repoRoot) { $repoRoot = (Get-Location).Path }
 
-if ($selectedType -match "API") {
-    $testTypeFolder = "API"
-    $testType = "K6-API"
+docker info *> $null
+if ($LASTEXITCODE -ne 0) { throw 'Docker is unavailable. Start Docker and try again.' }
+docker inspect --format '{{.State.Running}}' k6 *> $null
+if ($LASTEXITCODE -ne 0) { throw 'The k6 container is not running. Run .\setup-k6custom.ps1 first.' }
+
+$testType = Show-ChoicePrompt -Message 'Test type:' -Options @('UI Tests (default)', 'API Tests')
+if ($testType -match 'API') {
+    $testTypeFolder = 'API'
+    $grafanaTestType = 'K6-API'
 }
 else {
-    $testTypeFolder = "UI"
-    $testType = "K6-UI"
+    $testTypeFolder = 'UI'
+    $grafanaTestType = 'K6-UI'
 }
 
-$project = "quickPizza"
-Write-Host "Selected: $testType`n"
-
-# 2. Find test root and files
-if ($PSScriptRoot) {
-    $repoRoot = $PSScriptRoot
-}
-else {
-    $repoRoot = (Get-Location).Path
-}
-
-$testTypeRoot = Join-Path $repoRoot "tests\$testTypeFolder"
-
-if (-not (Test-Path $testTypeRoot)) {
-    Write-Host "Test type folder not found: $testTypeRoot" -ForegroundColor Red
-    exit 1
-}
-
-# 3. Load test data
-if ($testTypeFolder -eq "API") {
-    # Find all API test files
-    $testFiles = Get-ChildItem -Path $testTypeRoot -Recurse -Filter "*Test.js"
-    
-    if ($testFiles.Count -eq 0) {
-        Write-Host "No API test files found in $testTypeRoot" -ForegroundColor Red
-        exit 1
-    }
-    
-    $testPaths = @()
-    $testNames = @()
-    $testCategories = @()
-    
+$testTypeRoot = Join-Path (Join-Path $repoRoot 'tests') $testTypeFolder
+$testCases = @()
+if ($testTypeFolder -eq 'API') {
+    $testFiles = @(Get-ChildItem -Path $testTypeRoot -Recurse -File -Filter '*Test.js' | Sort-Object FullName)
     foreach ($testFile in $testFiles) {
-        $relativePath = $testFile.FullName.Replace("$testTypeRoot\", "").Replace("\", "/")
-        $testName = $testFile.BaseName
-        $category = Split-Path -Leaf (Split-Path -Parent $testFile.FullName)
-        
-        $testPaths += $relativePath
-        $testNames += $testName
-        $testCategories += $category
+        $relativePath = $testFile.FullName.Substring($testTypeRoot.TrimEnd('\', '/').Length).TrimStart('\', '/').Replace('\', '/')
+        $testCases += [pscustomobject]@{
+            Path     = $relativePath
+            Name     = $testFile.BaseName
+            Category = Split-Path -Leaf $testFile.DirectoryName
+        }
     }
 }
 else {
-    # UI tests use data.json
-    $dataFile = Join-Path $testTypeRoot "quickPizza\data.json"
-    
-    if (-not (Test-Path $dataFile)) {
-        Write-Host "data.json not found: $dataFile" -ForegroundColor Red
-        exit 1
+    $dataFile = Join-Path (Join-Path $testTypeRoot 'quickPizza') 'data.json'
+    if (-not (Test-Path -LiteralPath $dataFile)) { throw "UI test data not found: $dataFile" }
+    $testData = @(Get-Content -LiteralPath $dataFile -Raw | ConvertFrom-Json)
+    foreach ($item in $testData) {
+        if (-not ($item.path -is [string]) -or -not ($item.testName -is [string])) {
+            throw "UI test data must contain string path and testName values: $dataFile"
+        }
+        $testCases += [pscustomobject]@{
+            Path     = $item.path
+            Name     = $item.testName
+            Category = $item.path
+        }
     }
-    
-    $dataContent = Get-Content $dataFile -Raw | ConvertFrom-Json
-    $paths = $dataContent | ForEach-Object { $_.path }
-    $testNames = $dataContent | ForEach-Object { $_.testName }
 }
+if ($testCases.Count -eq 0) { throw "No $testTypeFolder tests found in $testTypeRoot." }
 
-# 4. Ask for SCENARIO
-if ($testTypeFolder -eq "API") {
-    # API tests support more scenarios
-    $scenarios = @(
-        "1iter",
-        "20iter-1vu",
-        "20iter-5vu (default)",
-        "20iter-10vu",
-        "100iter-1vu",
-        "100iter-5vu",
-        "100iter-10vu",
-        "breakpoint"
-    )
-    $selectedScenario = Show-ChoicePrompt -Message "Which scenario?" -Options $scenarios
-    $selectedScenario = $selectedScenario -replace " \(default\)", ""
-    
-    Write-Host "Found $($testPaths.Count) API test(s)"
+if ($testTypeFolder -eq 'API') {
+    $scenarios = @('1iter', '10iter-1vu', '20iter-1vu', '20iter-5vu (default)', '20iter-10vu', '100iter-1vu', '100iter-5vu', '100iter-10vu', 'breakpoint')
 }
 else {
-    # UI scenarios
-    $scenarios = @(
-        "1iter-1vu",
-        "20iter-1vu (default)",
-        "10iter-1vu"
-    )
-    $selectedScenario = Show-ChoicePrompt -Message "Which scenario?" -Options $scenarios
-    $selectedScenario = $selectedScenario -replace " \(default\)", ""
-    
-    Write-Host "Found $($paths.Count) path(s) to test"
+    $scenarios = @('1iter-1vu', '20iter-1vu (default)', '10iter-1vu')
+}
+$scenario = Show-ChoicePrompt -Message 'Which scenario?' -Options $scenarios
+$scenario = $scenario -replace ' \(default\)', ''
+
+Write-Host "`nAvailable $testTypeFolder tests:"
+for ($i = 0; $i -lt $testCases.Count; $i++) {
+    Write-Host "  $($i + 1). $($testCases[$i].Name) ($($testCases[$i].Category))"
 }
 
-# 5. Ask for test range
-if ($testTypeFolder -eq "API") {
-    $rangeOptions = @("Test all $($testNames.Count) tests (default)", "Test specific range")
-    $rangeChoice = Show-ChoicePrompt -Message "Test range:" -Options $rangeOptions
-    
-    $testsToRun = @()
-    $namesToRun = @()
-    $categoriesToRun = @()
-    
-    if ($rangeChoice -match "specific") {
-        $startIdx = Read-Host "Start index (1-$($testNames.Count))"
-        $endIdx = Read-Host "End index (1-$($testNames.Count))"
-        
-        for ($i = [int]$startIdx - 1; $i -lt [int]$endIdx; $i++) {
-            $testsToRun += $testPaths[$i]
-            $namesToRun += $testNames[$i]
-            $categoriesToRun += $testCategories[$i]
+$rangeChoice = Show-ChoicePrompt -Message 'Test range:' -Options @("Test all $($testCases.Count) tests (default)", 'Select a range')
+$startIndex = 1
+$endIndex = $testCases.Count
+if ($rangeChoice -match 'range') {
+    $startIndex = Read-Index -Prompt "Start index (1-$($testCases.Count))" -Maximum $testCases.Count
+    do {
+        $endIndex = Read-Index -Prompt "End index ($startIndex-$($testCases.Count))" -Maximum $testCases.Count
+        if ($endIndex -lt $startIndex) {
+            Write-Host "End index must be greater than or equal to $startIndex." -ForegroundColor Yellow
         }
-    }
-    else {
-        $testsToRun = $testPaths
-        $namesToRun = $testNames
-        $categoriesToRun = $testCategories
-    }
+    } while ($endIndex -lt $startIndex)
 }
 
-if ($testTypeFolder -eq "UI") {
-    $rangeOptions = @("Test all $($paths.Count) paths (default)", "Test specific range")
-    $rangeChoice = Show-ChoicePrompt -Message "Test range:" -Options $rangeOptions
-    
-    $pathsToTest = @()
-    $testNamesToTest = @()
-    
-    if ($rangeChoice -match "specific") {
-        $startIdx = Read-Host "Start index (1-$($paths.Count))"
-        $endIdx = Read-Host "End index (1-$($paths.Count))"
-        
-        for ($i = [int]$startIdx - 1; $i -lt [int]$endIdx; $i++) {
-            $pathsToTest += $paths[$i]
-            $testNamesToTest += $testNames[$i]
-        }
-    }
-    else {
-        $pathsToTest = $paths
-        $testNamesToTest = $testNames
-    }
-}
-
-$release = Read-Host "Enter release name (default: dev)"
-if ([string]::IsNullOrWhiteSpace($release)) {
-    $release = "dev"
-}
-
-$buildId = Read-Host "Enter buildId (8-digit number, press Enter to generate)"
+$release = Read-Host 'Enter release name (default: dev)'
+if ([string]::IsNullOrWhiteSpace($release)) { $release = 'dev' }
+$buildId = Read-Host 'Enter buildId (8 digits; Enter generates one)'
 if ([string]::IsNullOrWhiteSpace($buildId)) {
-    $buildId = Get-Random -Minimum 10000000 -Maximum 99999999
+    $buildId = Get-Random -Minimum 10000000 -Maximum 100000000
     Write-Host "Generated buildId: $buildId"
 }
+if ($buildId -notmatch '^\d{8}$') { throw 'buildId must be exactly 8 digits.' }
 
-$confirm = Read-Host "Proceed? (Y/N or Enter for Y)"
-if ([string]::IsNullOrWhiteSpace($confirm)) {
-    $confirm = "Y"
-}
-
-if ($confirm -notmatch '^[Yy]$') {
-    Write-Host "Cancelled."
+$confirm = Read-Host 'Proceed? (Y/N, Enter = Y)'
+if (-not [string]::IsNullOrWhiteSpace($confirm) -and $confirm -notmatch '^[Yy]$') {
+    Write-Host 'Cancelled.'
     exit 0
 }
 
-# Show what we're about to run
-if ($testTypeFolder -eq "API") {
-    Write-Host "`nReady to run $($testsToRun.Count) test(s) with scenario $selectedScenario."
-}
-else {
-    Write-Host "`nReady to run $($pathsToTest.Count) test(s) with scenario $selectedScenario."
-}
+$selectedCases = @($testCases[($startIndex - 1)..($endIndex - 1)])
+Write-Host "`nReady to run $($selectedCases.Count) $testTypeFolder test(s) with scenario $scenario."
+Write-Host "Release: $release | buildId: $buildId"
 
-# 6. Run k6 for each test
 $exitCodes = @()
-$counter = 1
+for ($i = 0; $i -lt $selectedCases.Count; $i++) {
+    $testCase = $selectedCases[$i]
+    $testId = "quickPizza-$($testCase.Name)"
+    Write-Host "`n[$($i + 1)/$($selectedCases.Count)] $($testCase.Name) ($($testCase.Category))"
 
-if ($testTypeFolder -eq "API") {
-    Write-Host "`nRunning API tests with scenario: $selectedScenario`n"
-    
-    for ($i = 0; $i -lt $testsToRun.Count; $i++) {
-        $testPath = $testsToRun[$i]
-        $testName = $namesToRun[$i]
-        $category = $categoriesToRun[$i]
-        $testid = "$project-$testName"
-        
-        Write-Host ""
-        Write-Host "[$counter/$($testsToRun.Count)] Testing: $testid"
-        Write-Host "  Category: $category"
-        Write-Host "  TestName: $testName"
-        Write-Host "  Scenario: $selectedScenario"
-        Write-Host "  release: $release"
-        Write-Host "  buildId: $buildId"
-        
-        docker exec `
-            -e SCENARIO="$selectedScenario" `
-            -it k6 k6 run "/tests/$testTypeFolder/$testPath" `
-            --tag testName="$testName" `
-            --tag testid="$testid" `
-            --tag project="$project" `
-            --tag testType="$testType" `
-            --tag release="$release" `
-            --tag buildId="$buildId"
-        
-        $exitCodes += $LASTEXITCODE
-        $counter++
-    }
-}
-else {
-    Write-Host "`nRunning UI tests with scenario: $selectedScenario`n"
-    
-    for ($i = 0; $i -lt $pathsToTest.Count; $i++) {
-        $path = $pathsToTest[$i]
-        $testName = $testNamesToTest[$i]
-        $testid = "$project-$testName"
-        $containerPath = "/tests/$testTypeFolder/uiTest.js"
-        
-        Write-Host ""
-        Write-Host "[$counter/$($pathsToTest.Count)] Testing: $testName ($path)"
-        Write-Host "  TestName: $testName"
-        Write-Host "  Scenario: $selectedScenario"
-        Write-Host "  release: $release"
-        Write-Host "  buildId: $buildId"
-        
-        docker exec `
-            -e SCENARIO="$selectedScenario" `
-            -e path="$path" `
-            -e testName="$testName" `
-            -e testType="$testTypeFolder" `
-            -e project="$project" `
-            -it k6 k6 run "$containerPath" `
-            --tag testName="$testName" `
-            --tag testid="$testid" `
-            --tag project="$project" `
-            --tag testType="$testType" `
-            --tag release="$release" `
-            --tag buildId="$buildId"
-        
-        $exitCodes += $LASTEXITCODE
-        $counter++
-    }
-}
-
-# 7. Show summary
-Write-Host ""
-Write-Host "==== TEST SUMMARY ===="
-
-$failedCount = 0
-if ($testTypeFolder -eq "API") {
-    $totalCount = $testsToRun.Count
-    for ($i = 0; $i -lt $exitCodes.Count; $i++) {
-        if ($exitCodes[$i] -ne 0) {
-            $failedCount++
-        }
-    }
-    
-    if ($failedCount -gt 0) {
-        Write-Host "Some tests FAILED ($failedCount/$totalCount):" -ForegroundColor Red
-        Write-Host ""
-        for ($i = 0; $i -lt $exitCodes.Count; $i++) {
-            if ($exitCodes[$i] -ne 0) {
-                Write-Host "  - [$($namesToRun[$i])] $($categoriesToRun[$i]) | Exit: $($exitCodes[$i])" -ForegroundColor Red
-            }
-        }
+    $dockerArguments = @('exec', '-e', "SCENARIO=$scenario")
+    if ($testTypeFolder -eq 'UI') {
+        $dockerArguments += @('-e', "path=$($testCase.Path)", '-e', "testName=$($testCase.Name)", '-e', 'testType=UI', '-e', 'project=quickPizza')
+        $containerPath = '/tests/UI/uiTest.js'
     }
     else {
-        Write-Host "All $totalCount tests passed!" -ForegroundColor Green
+        $containerPath = "/tests/API/$($testCase.Path)"
     }
-}
-else {
-    $totalCount = $pathsToTest.Count
-    for ($i = 0; $i -lt $exitCodes.Count; $i++) {
-        if ($exitCodes[$i] -ne 0) {
-            $failedCount++
-        }
-    }
-    
-    if ($failedCount -gt 0) {
-        Write-Host "Some tests FAILED ($failedCount/$totalCount):" -ForegroundColor Red
-        Write-Host ""
-        for ($i = 0; $i -lt $exitCodes.Count; $i++) {
-            if ($exitCodes[$i] -ne 0) {
-                Write-Host "  - [$($testNamesToTest[$i])] $($pathsToTest[$i]) | Exit: $($exitCodes[$i])" -ForegroundColor Red
-            }
-        }
-    }
-    else {
-        Write-Host "All $totalCount tests passed!" -ForegroundColor Green
-    }
+    $dockerArguments += @(
+        'k6', 'k6', 'run', $containerPath,
+        '--tag', "testName=$($testCase.Name)",
+        '--tag', "testid=$testId",
+        '--tag', 'project=quickPizza',
+        '--tag', "testType=$grafanaTestType",
+        '--tag', "release=$release",
+        '--tag', "buildId=$buildId"
+    )
+
+    & docker @dockerArguments
+    $exitCodes += $LASTEXITCODE
 }
 
-Write-Host ""
-Write-Host "======================"
-Write-Host ""
-Write-Host "All tests complete."
+$failedCount = @($exitCodes | Where-Object { $_ -ne 0 }).Count
+Write-Host "`n==== TEST SUMMARY ===="
+if ($failedCount -gt 0) {
+    Write-Host "$failedCount of $($selectedCases.Count) test(s) failed:" -ForegroundColor Red
+    for ($i = 0; $i -lt $exitCodes.Count; $i++) {
+        if ($exitCodes[$i] -ne 0) {
+            Write-Host "  - $($selectedCases[$i].Name) ($($selectedCases[$i].Category)), exit $($exitCodes[$i])" -ForegroundColor Red
+        }
+    }
+    exit 1
+}
+
+Write-Host "All $($selectedCases.Count) test(s) passed." -ForegroundColor Green

@@ -8,5 +8,5 @@ export async function prepareUI() {
         height: 1080,
     });
 
-    return page;
+    return { context, page };
 }

@@ -17,14 +17,16 @@ export function registerUsersForTest(maxVUs: number): UserData[] {
         const username = `${baseUsername}_VU${i + 1}`;
         const registerResponse = postUsers(username, password);
 
-        if (registerResponse?.id) {
-            userDataArray.push({
-                username: username,
-                password: password,
-                userId: registerResponse.id,
-            });
-            console.log(`✓ Registered user: ${username} (ID: ${registerResponse.id})`);
+        if (!Number.isInteger(registerResponse?.id) || registerResponse.username !== username) {
+            throw new Error(`Failed to register test user "${username}" with a valid ID.`);
         }
+
+        userDataArray.push({
+            username: username,
+            password: password,
+            userId: registerResponse.id,
+        });
+        console.log(`✓ Registered user: ${username} (ID: ${registerResponse.id})`);
     }
 
     console.log(`Registration complete: ${userDataArray.length}/${maxVUs} users ready`);

@@ -24,6 +24,7 @@ export function check200(res: RefinedResponse<ResponseType>, tagName: string): C
 
     const checks = check(res, {
         [`${tagName} - Status is 200`]: (r) => r.status === 200,
+        [`${tagName} - Response is valid JSON`]: () => data !== null && typeof data === "object",
     });
 
     if (!checks) {
@@ -38,6 +39,7 @@ export function check201(res: RefinedResponse<ResponseType>, tagName: string): C
 
     const checks = check(res, {
         [`${tagName} - Status is 201`]: (r) => r.status === 201,
+        [`${tagName} - Response is valid JSON`]: () => data !== null && typeof data === "object",
     });
 
     if (!checks) {
@@ -45,6 +47,18 @@ export function check201(res: RefinedResponse<ResponseType>, tagName: string): C
     }
 
     return { checks, data };
+}
+
+export function check204(res: RefinedResponse<ResponseType>, tagName: string): CheckResult {
+    const checks = check(res, {
+        [`${tagName} - Status is 204`]: (r) => r.status === 204,
+    });
+
+    if (!checks) {
+        console.error(`${tagName} - Failed: status ${res.status}, body: ${res.body}`);
+    }
+
+    return { checks, data: null };
 }
 
 export function check400(res: RefinedResponse<ResponseType>, tagName: string): CheckResult {

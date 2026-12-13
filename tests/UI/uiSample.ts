@@ -37,15 +37,18 @@ export async function test() {
 
     console.log(`[UI TEST] Full URL: ${url}`);
     console.log(`--- Starting: ${testName} | url: ${url} | ITER ${__ITER} | VU ${__VU} ---`);
-    const page = await prepareUI();
+    const { context, page } = await prepareUI();
 
-    const res = await page.goto(url);
+    try {
+        const res = await page.goto(url);
 
-    await takeScreenshot(page, testName);
-    await page.waitForLoadState("networkidle");
-    await takeScreenshot(page, testName);
-    await basicChecks(page, res, testName);
-    await page.close();
+        await takeScreenshot(page, testName);
+        await page.waitForLoadState("networkidle");
+        await takeScreenshot(page, testName);
+        await basicChecks(page, res, testName);
 
-    console.log(`--- Finished: ${testName} | ITER ${__ITER} | VU ${__VU} ---`);
+        console.log(`--- Finished: ${testName} | ITER ${__ITER} | VU ${__VU} ---`);
+    } finally {
+        await context.close();
+    }
 }

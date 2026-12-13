@@ -21,6 +21,11 @@ export const options = {
 export function setup() {
   const baseUrl = __ENV.BASEURL;
   const token = __ENV.PIZZA_TOKEN;
+
+  if (!baseUrl || !token) {
+    throw new Error("BASEURL and PIZZA_TOKEN must be set to run the API sample.");
+  }
+
   return { baseUrl, token };
 }
 
@@ -39,27 +44,26 @@ export function apiSampleTest(data) {
     },
   };
   const res = http.get(url, params);
+  const { body } = res;
+  const hasBody = typeof body === "string" && body.length > 0;
+  let payload;
+  if (hasBody) {
+    try {
+      payload = JSON.parse(body);
+    } catch (error) {
+      console.error(`${testName} - Could not parse response JSON: ${error.message}`);
+    }
+  }
+  const doughs = payload?.doughs;
 
-  // Basic checks
   check(res, {
     [`${testName} - Response status is 200`]: (r) => r.status === 200,
-    [`${testName} - Response has body`]: (r) => r.body && r.body.length > 0,
-    [`${testName} - Response is JSON`]: (r) => {
-      try {
-        JSON.parse(r.body);
-        return true;
-      } catch {
-        return false;
-      }
-    },
-    [`${testName} - Response contains doughs array`]: (r) => {
-      try {
-        const body = JSON.parse(r.body);
-        return Array.isArray(body.doughs);
-      } catch {
-        return false;
-      }
-    },
+    [`${testName} - Response has body`]: () => hasBody,
+    [`${testName} - Response is JSON`]: () => payload !== undefined,
+    [`${testName} - Response contains a non-empty doughs array`]: () => Array.isArray(doughs) && doughs.length > 0,
+    [`${testName} - Doughs have IDs and names`]: () =>
+      Array.isArray(doughs) &&
+      doughs.every((dough) => Number.isInteger(dough?.ID ?? dough?.id) && typeof dough?.name === "string" && dough.name.length > 0),
   });
 
   sleep(1);
