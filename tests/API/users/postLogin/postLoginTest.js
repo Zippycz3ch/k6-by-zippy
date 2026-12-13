@@ -1,4 +1,4 @@
-import { sleep } from "k6";
+import { check, sleep } from "k6";
 import { postLogin } from "../../../../interface/api/users/postLogin.js";
 import { registerUsersForTest } from "../../../../helpers/registerUsersForTest.ts";
 import { getReadyUser } from "../../../../helpers/getReadyUser.ts";
@@ -34,6 +34,9 @@ export function postLoginTest(data) {
   const userData = getReadyUser(userDataArray);
 
   const loginResponse = postLogin(userData.username, userData.password, true);
+  check(loginResponse, {
+    "Login response contains a token": (value) => typeof value?.token === "string" && value.token.length > 0,
+  });
 
   if (loginResponse?.token) {
     console.log(`Login successful for user: ${userData.username} - Token received`);

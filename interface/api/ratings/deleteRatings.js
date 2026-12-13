@@ -1,17 +1,17 @@
 import http from "k6/http";
-import { check200 } from "../../../helpers/API/checkResponse.ts";
+import { check204 } from "../../../helpers/API/checkResponse.ts";
 
-export function deleteRatings(ratingId) {
+export function deleteRatings(ratingId, token = __ENV.PIZZA_TOKEN) {
   const params = {
     headers: {
-      Authorization: `Bearer ${__ENV.PIZZA_TOKEN}`,
+      Authorization: `Bearer ${token}`,
     },
     tags: { name: "Ratings/Delete" },
   };
 
   const res = http.del(`${__ENV.BASEURL}/api/ratings/${ratingId}`, null, params);
 
-  const { data } = check200(res, params.tags.name);
+  const { checks } = check204(res, params.tags.name);
 
-  return data;
+  return checks;
 }

@@ -2,6 +2,7 @@
 
 const SCENARIO_CONFIGS = {
   "1iter": { vus: 1, iterations: 1 },
+  "10iter-1vu": { vus: 1, iterations: 10 },
   "20iter-1vu": { vus: 1, iterations: 20 },
   "20iter-5vu": { vus: 5, iterations: 20 },
   "20iter-10vu": { vus: 10, iterations: 20 },
@@ -18,6 +19,10 @@ const SCENARIO_CONFIGS = {
 export function getScenarioConfig(execName) {
   const scenario = __ENV.SCENARIO || "20iter-5vu";
   const config = SCENARIO_CONFIGS[scenario];
+
+  if (!config) {
+    throw new Error(`Unsupported SCENARIO "${scenario}". Supported values: ${Object.keys(SCENARIO_CONFIGS).join(", ")}`);
+  }
 
   // If it's a ramping scenario, return it directly with exec
   if (config.executor === "ramping-vus") {

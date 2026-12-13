@@ -1,4 +1,4 @@
-import { sleep } from "k6";
+import { check, sleep } from "k6";
 import { getDoughs } from "../../../../interface/api/pizza/getDoughs.js";
 import { getScenarioConfig, getCommonThresholds, logTestStart, logTestEnd } from "../../testConfig.js";
 
@@ -15,9 +15,14 @@ export function getDoughsTest() {
   logTestStart();
 
   const doughs = getDoughs();
+  check(doughs, {
+    "Doughs response is a non-empty array": (value) => Array.isArray(value) && value.length > 0,
+    "Doughs have IDs and names": (value) =>
+      Array.isArray(value) && value.every((dough) => Number.isInteger(dough.ID ?? dough.id) && typeof dough.name === "string" && dough.name.length > 0),
+  });
 
-  if (doughs?.doughs) {
-    console.log(`Retrieved ${doughs.doughs.length} doughs`);
+  if (Array.isArray(doughs)) {
+    console.log(`Retrieved ${doughs.length} doughs`);
   }
 
   sleep(1);

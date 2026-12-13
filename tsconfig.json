@@ -5,10 +5,10 @@
     "moduleResolution": "bundler",
     "lib": ["esnext", "dom"],
     "types": ["k6"],
+    "checkJs": true,
     "strict": false,
     "esModuleInterop": true,
     "skipLibCheck": true,
-    "allowSyntheticDefaultImports": true,
     "resolveJsonModule": true,
     "noEmit": true,
     "allowImportingTsExtensions": true,
@@ -16,6 +16,6 @@
       "/helpers/*": ["./helpers/*"]
     }
   },
-  "include": ["tests/**/*", "helpers/**/*"],
+  "include": ["tests/**/*", "helpers/**/*", "interface/**/*"],
   "exclude": ["node_modules"]
 }
